@@ -1,0 +1,338 @@
+---
+title: "p8105_hw6_kjw2175"
+author: "Kennedy Wade"
+date: "2025-11-24"
+output: github_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+library(broom)
+library(tidyverse)
+library(modelr)
+library(purrr)
+library(dplyr)
+library(tidyr)
+
+set.seed(123)
+
+```
+
+# Problem 1 
+
+#### creating city state, a binary variable indicating solved/unsolved, omitting listed cities, limiting to victims who are black or white, and ensuring victime age is numeric
+```{r}
+homicides <-
+  read_csv("homicide-data.csv") |>
+  mutate(
+    city_state = paste(city, state, sep = ", "),
+    solved = if_else(disposition == "Closed by arrest", 1, 0),
+    victim_age = as.numeric(victim_age)
+  ) |>
+  filter(
+    !city_state %in% c("Dallas, TX", "Phoenix, AZ", "Kansas City, MO", "Tulsa, AL")
+  ) |>
+ filter(victim_race %in% c("White", "Black")) |>
+
+  filter(!is.na(victim_age))
+
+```
+
+
+#### Using the glm function to fit a logistic regression with resolved vs unresolved as the outcome and victim age, sex and race as predictors, saving the output of glm as an R object, applying the broom::tidy to this object, and obtain the estimate and confidence interval of the adjusted odds ratio for solving homicides comparing male victims to female victims keeping all other variables fixed.
+
+```{r}
+baltimore_fit <-
+  homicides |>
+  filter(city_state == "Baltimore, MD") |>
+ glm(
+    solved ~ victim_age + victim_sex + victim_race,
+    data = _,
+    family = binomial
+  )
+
+baltimore_fit |>
+  broom::tidy(conf.int = TRUE, exponentiate = TRUE) |>
+  filter(term == "victim_sexMale") |>
+  select(term, estimate, conf.low, conf.high)
+```
+
+
+#### Running glm for each of the cities in the dataset, and extract the adjusted odds ratio (and CI) for solving homicides comparing male victims to female victims to create a dataframe with estimated ORs and CIs for each city and creating a plot that shows the estimated ORs and CIs for each city.
+```{r}
+city_OR_df <-
+  homicides |>
+  group_by(city_state) |>
+  nest() |>
+  mutate(
+    model = map(
+      data,
+      ~ glm(
+          solved ~ victim_age + victim_sex + victim_race,
+          data = .x,
+          family = binomial
+        )
+    ),
+    tidy_results = map(
+      model,
+      ~ broom::tidy(.x, conf.int = TRUE, exponentiate = TRUE)
+    )
+  ) |>
+  unnest(tidy_results) |>
+  filter(term == "victim_sexMale") |>
+  select(city_state, estimate, conf.low, conf.high) |>
+  arrange(estimate)
+
+city_OR_df |>
+  mutate(city_state = fct_reorder(city_state, estimate)) |>
+  ggplot(aes(x = estimate, y = city_state)) +
+  geom_point() +
+  geom_errorbarh(aes(xmin = conf.low, xmax = conf.high), height = 0.2) +
+  geom_vline(xintercept = 1, linetype = "dashed") +
+  labs(
+    x = "Adjusted Odds Ratio (Male vs Female)",
+    y = "City",
+    title = "Odds of Solving a Homicide for Male vs Female Victims (Adjusted for Age and Race)"
+  )
+```
+
+From this plot, we can see that  the adjusted odds ratios are mostly below 1, indicating that homicides involving male victims are generally less likely to be solved than those involving female victims after accounting for age and race. Although there is variation between cities, the overall pattern is that male-victim homicides tend to have lower nationwide solve rates.
+
+
+# Problem 2
+```{r}
+library(p8105.datasets)
+data("weather_df")
+```
+
+```{r}
+boot_sample = function(df) {
+  sample_frac(df, size = 1, replace = TRUE)
+}
+
+set.seed(1)
+
+boot_straps =
+  tibble(iter = 1:5000) |>
+  mutate(
+    bootstrap_sample = map(iter, \(i) boot_sample(weather_df))
+  )
+```
+
+```{r}
+bootstrap_results =
+  boot_straps |>
+  mutate(
+    fits = map(bootstrap_sample, \(df) lm(tmax ~ tmin + prcp, data = df)),
+    
+    r2 = map_dbl(fits, \(model) broom::glance(model)$r.squared),
+    
+    tidy_res = map(fits, broom::tidy),
+    
+    beta1_beta2 = map_dbl(tidy_res, \(x) {
+      betas = x |> 
+        filter(term %in% c("tmin", "prcp")) |> 
+        pull(estimate)
+      betas[1] * betas[2]
+    })
+  )
+```
+
+
+```{r}
+bootstrap_results |>
+  ggplot(aes(x = r2)) +
+  geom_density() +
+  labs(title = "Bootstrap Distribution of R-squared")
+
+bootstrap_results |>
+  ggplot(aes(x = beta1_beta2)) +
+  geom_density() +
+  labs(title = "Bootstrap Distribution of β1 × β2")
+
+
+```
+
+
+The bootstrap distribution of R-squared values is mostly clustered around 0.94, indicating that the linear regression model (using tmin and prcp to predict tmax) explains approximately 94% of the variance in maximum temperature. The distribution appears approximately normal and symmetric, with very little spread, suggesting consistent model performance across bootstrap samples.
+
+The distribution of the coefficient product (tmin coefficient × prcp coefficient) is centered around negative values, primarily between -0.008 and -0.004. This negative product suggests an inverse relationship between the effects of tmin and prcp on tmax in the model. The distribution shows moderate spread with a roughly symmetric shape, indicating some variability in how these coefficients interact across different bootstrap samples.
+
+
+```{r}
+bootstrap_results |>
+  summarize(
+    ci_lower = quantile(r2, 0.025),
+    ci_upper = quantile(r2, 0.975)
+  )
+
+```
+
+```{r}
+bootstrap_results |>
+  summarize(
+    ci_lower = quantile(beta1_beta2, 0.025),
+    ci_upper = quantile(beta1_beta2, 0.975)
+  )
+
+```
+
+
+# Problem 3 
+
+#### Loading the data
+```{r}
+birthweight <-
+  read_csv("birthweight.csv") 
+
+birthweight |> glimpse()
+```
+
+#### Cleaning the data for regression analysis (i.e. use appropriate variable names, convert numeric to factor where appropriate, check for the presence of missing data, etc.).
+```{r}
+birthweight <- birthweight |>
+  rename(
+    momdelivery_weight = delwt,
+    prev_births = parity,
+    prev_lbw = pnumlbw,
+     prev_sga = pnumsga,
+    mompp_bmi = ppbmi,
+    mompp_weight = ppwt,
+    cigs_per_day = smoken,
+    mwtgain = wtgain
+  )
+
+birthweight <- birthweight |>
+  mutate(
+    babysex = factor(babysex,
+                     levels = c(1, 2),
+                     labels = c("male", "female")),
+    malform = factor(malform,
+                     levels = c(0, 1),
+                     labels = c("absent", "present")),
+    frace = factor(frace,
+                   levels = c(1, 2, 3, 4, 8, 9),
+                   labels = c("White", "Black", "Asian",
+                              "Puerto Rican", "Other", "Unknown")),
+    mrace = factor(mrace,
+                   levels = c(1, 2, 3, 4, 8),
+                   labels = c("White", "Black", "Asian",
+                              "Puerto Rican", "Other"))
+  )
+
+# 4. Check missing data
+summary(is.na(birthweight))
+
+# Count missing per variable:
+colSums(is.na(birthweight))
+
+# 5. Quick structural check
+str(birthweight)
+```
+
+
+#### Regression model for birthweight 
+```{r}
+bw_model <- birthweight |>
+  lm(bwt ~ bhead + blength + gaweeks +
+       mompp_bmi + mompp_weight + mwtgain +
+       momage + cigs_per_day + fincome +
+       babysex + mrace +
+       prev_births + prev_lbw + prev_sga,
+     data = _)
+
+summary(bw_model)
+        
+```
+
+
+```{r}
+birthweight_resid <- birthweight |>
+  add_predictions(bw_model) |>
+  add_residuals(bw_model)
+
+birthweight_resid |>
+  ggplot(aes(x = pred, y = resid)) +
+  geom_point(alpha = 0.5) +
+  geom_hline(yintercept = 0, color = "red") +
+  labs(
+    x = "Fitted values",
+    y = "Residuals",
+    title = "Residuals vs Fitted Values for Birthweight Model"
+  )
+```
+
+To model birthweight, I constructed a multivariable linear regression model including maternal characteristics (age, height, pre-pregnancy BMI, pre-pregnancy weight, delivery weight, weight gain, smoking), infant characteristics (sex, birth length, head circumference, gestational age), and selected sociodemographic variables (family income, maternal and paternal race), as well as prior birth outcomes (number of previous births).Before fitting the model, I cleaned the dataset by converting categorical predictors (e.g., baby’s sex, maternal race) to factors and renaming variables for clarity. I then fit a linear regression model using lm(). Some variables ( previous low-birth-weight birth and previous SGA birth) were dropped automatically due to collinearity. 
+
+After fitting,I evaluated model assumptions using residual diagnostics. Using the add_predictions() and add_residuals() functions, I created a dataset containing fitted values and residuals, then plotted residuals versus fitted values.The residuals are centered around zero with no strong pattern, indicating that the linear model fits the data reasonably well. There is some spread that increases with larger fitted birthweights, but no major violations of linearity or major outliers that would invalidate the model.
+
+### Comparing my model to 2 others
+```{r}
+
+cv_df <- crossv_mc(birthweight, 100)
+
+# Step 2: Convert train/test splits to tibbles
+cv_df <- cv_df |> 
+  mutate(
+    train = map(train, as_tibble),
+    test  = map(test, as_tibble)
+  )
+
+# Step 3: Define model-fitting functions using renamed columns
+fit_full <- function(df) {
+  lm(bwt ~ bhead + blength + gaweeks + mompp_bmi + mompp_weight +
+       mwtgain + momage + cigs_per_day + fincome + babysex + mrace +
+       prev_births + prev_lbw + prev_sga,
+     data = df)
+}
+
+fit_maineffects <- function(df) {
+  lm(bwt ~ blength + gaweeks, data = df)
+}
+
+fit_interactions <- function(df) {
+  lm(bwt ~ (bhead * blength * babysex), data = df)
+}
+
+# Step 4: Fit models to each training split
+cv_df <- cv_df |> 
+  mutate(
+    full_mod   = map(train, fit_full),
+    simple_mod = map(train, fit_maineffects),
+    inter_mod  = map(train, fit_interactions)
+  )
+
+# Step 5: Compute RMSE on test splits
+cv_df <- cv_df |> 
+  mutate(
+    rmse_full   = map2_dbl(full_mod, test, ~ rmse(.x, .y)),
+    rmse_simple = map2_dbl(simple_mod, test, ~ rmse(.x, .y)),
+    rmse_inter  = map2_dbl(inter_mod, test, ~ rmse(.x, .y))
+  )
+
+# Step 6: Summarize mean RMSE
+cv_df |> 
+  summarise(
+    mean_rmse_full   = mean(rmse_full),
+    mean_rmse_simple = mean(rmse_simple),
+    mean_rmse_inter  = mean(rmse_inter)
+  )
+
+```
+
+As we can see here, the Full model has the lowest RMSE, meaning it predicts birthweight most accurately on average across CV splits.The interaction model does better than the simple model, showing that including head circumference, length, sex, and their interactions improves predictions over just length and gestational age.Simple model has the highest RMSE, as expected (it’s too simple to capture all variation in birthweight.) This accurately represents the principles outlined in our cross-validation (more informative predictors reduce prediction error). 
+
+
+
+
+
+
+
+
+
+
+
+
+
