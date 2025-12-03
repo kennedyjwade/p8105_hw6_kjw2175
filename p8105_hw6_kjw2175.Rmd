@@ -36,6 +36,13 @@ homicides <-
 
 ```
 
+```{r}
+homicides|> count(city_state)
+```
+
+
+
+
 
 #### Using the glm function to fit a logistic regression with resolved vs unresolved as the outcome and victim age, sex and race as predictors, saving the output of glm as an R object, applying the broom::tidy to this object, and obtain the estimate and confidence interval of the adjusted odds ratio for solving homicides comparing male victims to female victims keeping all other variables fixed.
 
@@ -94,7 +101,7 @@ city_OR_df |>
   )   
 ```
 
-From this plot, we can see that  the adjusted odds ratios are mostly below 1, indicating that homicides involving male victims are generally less likely to be solved than those involving female victims after accounting for age and race. Although there is variation between cities, the overall pattern is that male-victim homicides tend to have lower nationwide solve rates.
+From this plot, we can see that  the adjusted odds ratios are mostly below 1, indicating that homicides involving male victims are generally less likely to be solved than those involving female victims after accounting for age and race. Although there is variation between cities, the overall pattern is that male-victim homicides tend to have lower nationwide solve rates. This suggests that there this is a common systemic issue across many different jurisdictions.
 
 
 # Problem 2
@@ -131,7 +138,7 @@ bootstrap_results =
       betas = x |> 
         filter(term %in% c("tmin", "prcp")) |> 
         pull(estimate)
-      betas[1] * betas[2]
+      betas[1]  / betas[2]
     })
   )
 ```
@@ -146,7 +153,7 @@ bootstrap_results |>
 bootstrap_results |>
   ggplot(aes(x = beta1_beta2)) +
   geom_density() +
-  labs(title = "Bootstrap Distribution of β1 × β2")
+  labs(title = "Bootstrap Distribution of β1 / β2")
 
 
 ```
@@ -154,7 +161,7 @@ bootstrap_results |>
 
 The bootstrap distribution of R-squared values is mostly clustered around 0.94, indicating that the linear regression model (using tmin and prcp to predict tmax) explains approximately 94% of the variance in maximum temperature. The distribution appears approximately normal and symmetric, with very little spread, suggesting consistent model performance across bootstrap samples.
 
-The distribution of the coefficient product (tmin coefficient × prcp coefficient) is centered around negative values, primarily between -0.008 and -0.004. This negative product suggests an inverse relationship between the effects of tmin and prcp on tmax in the model. The distribution shows moderate spread with a roughly symmetric shape, indicating some variability in how these coefficients interact across different bootstrap samples.
+The bootstrap distribution of the coefficient ratio β₁/β₂ is centered around negative values, with most estimates falling between -300 and -150. The distribution is right-skewed, showing a longer tail extending toward more extreme negative values. This negative ratio indicates that the magnitude of the tmin coefficient is substantially larger than that of the prcp coefficient, and that the two coefficients have opposite signs (tmin positively predicts tmax while prcp negatively predicts tmax). The skewness in the distribution suggests variability in the estimation of this ratio across bootstrap samples.
 
 
 ```{r}
@@ -258,7 +265,7 @@ birthweight_resid |>
   )
 ```
 
-To model birthweight, I constructed a multivariable linear regression model including maternal characteristics (age, height, pre-pregnancy BMI, pre-pregnancy weight, delivery weight, weight gain, smoking), infant characteristics (sex, birth length, head circumference, gestational age), and selected sociodemographic variables (family income, maternal and paternal race), as well as prior birth outcomes (number of previous births).Before fitting the model, I cleaned the dataset by converting categorical predictors (e.g., baby’s sex, maternal race) to factors and renaming variables for clarity. I then fit a linear regression model using lm(). Some variables ( previous low-birth-weight birth and previous SGA birth) showed mutlicollinearity issues so I dropped them from the model.
+To model birthweight, I constructed a multivariable linear regression model including maternal characteristics (age, height, pre-pregnancy BMI, pre-pregnancy weight, delivery weight, weight gain, smoking), infant characteristics (sex, birth length, head circumference, gestational age), and selected sociodemographic variables (family income, maternal and paternal race), as well as prior birth outcomes (number of previous births).Before fitting the model, I cleaned the dataset by converting categorical predictors ( baby’s sex, maternal race) to factors and renamed a few variables for my own clarity. I then fit a linear regression model using lm(). Some variables ( previous low-birth-weight birth and previous SGA birth) showed mutlicollinearity issues so I dropped them from the model.
 
 After fitting,I evaluated model assumptions using residual diagnostics. Using the add_predictions() and add_residuals() functions, I created a dataset containing fitted values and residuals, then plotted residuals versus fitted values.The residuals are centered around zero with no strong pattern, indicating that the linear model fits the data reasonably well. There is some spread that increases with larger fitted birthweights, but no major violations of linearity or major outliers that would invalidate the model.
 
@@ -347,12 +354,3 @@ cv_plot
 ```
 
 As we can see here, the Full model has the lowest RMSE, meaning it predicts birthweight most accurately on average across CV splits.The interaction model does better than the simple model, showing that including head circumference, length, sex, and their interactions improves predictions over just length and gestational age.Simple model has the highest RMSE, as expected (it’s too simple to capture all variation in birthweight.) This accurately represents the principles outlined in our cross-validation (more informative predictors reduce prediction error). 
-
-
-
-
-
-
-
-
-
